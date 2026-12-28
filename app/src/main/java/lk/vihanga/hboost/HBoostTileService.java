@@ -89,8 +89,10 @@ public class HBoostTileService extends TileService {
         tile.setState(running ? Tile.STATE_ACTIVE : Tile.STATE_INACTIVE);
         tile.setLabel("HBoost");
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            boolean full = Prefs.get(this)
+                    .getBoolean(Prefs.KEY_FULL_BODY, false);
             tile.setSubtitle(running
-                    ? "Pinging every " + interval + "s"
+                    ? (full ? "Full page" : "Light ping") + " every " + interval + "s"
                     : "Tap to start pinging");
         }
         tile.setIcon(Icon.createWithResource(this, R.drawable.ic_stat_ping));

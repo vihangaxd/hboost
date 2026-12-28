@@ -15,6 +15,7 @@ import android.os.IBinder;
 import android.os.PowerManager;
 
 import java.io.IOException;
+import java.io.InputStream;
 import java.net.HttpURLConnection;
 import java.net.URL;
 import java.text.SimpleDateFormat;
@@ -25,8 +26,10 @@ import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
 
 /**
- * Foreground service that periodically pings https://selfcare.hutch.lk/
- * with a lightweight HTTPS HEAD request (no page body is downloaded).
+ * Foreground service that periodically pings https://selfcare.hutch.lk/.
+ * Light mode (default) is an HTTPS HEAD request over a reused keep-alive
+ * connection, so most pings skip the DNS/TCP/TLS handshake entirely.
+ * Full-page mode does a GET and downloads the whole body instead.
  *
  * A persistent notification is required by Android for this kind of
  * background work; it doubles as the live status + Stop control.
@@ -36,6 +39,7 @@ public class PingService extends Service {
     static final String ACTION_STOP = "lk.vihanga.hboost.action.STOP";
     static final String EXTRA_INTERVAL = "interval_seconds";
     static final String EXTRA_WAKELOCK = "exact_timing_wakelock";
+    static final String EXTRA_FULL_BODY = "full_page_load";
 
     private static final String CHANNEL_ID = "hboost_ping";
     private static final int NOTIFICATION_ID = 1001;
@@ -46,6 +50,8 @@ public class PingService extends Service {
     private PowerManager.WakeLock wakeLock;
     private volatile boolean running;
     private volatile int intervalSeconds = Prefs.DEFAULT_INTERVAL_SECONDS;
+    private volatile boolean fullBody;
+    private Boolean lastNotifiedOk;
 
     @Override
     public void onCreate() {
@@ -69,8 +75,11 @@ public class PingService extends Service {
                 ? intent.getIntExtra(EXTRA_INTERVAL, Prefs.DEFAULT_INTERVAL_SECONDS)
                 : prefs.getInt(Prefs.KEY_INTERVAL, Prefs.DEFAULT_INTERVAL_SECONDS);
         boolean exactTiming = intent != null && intent.hasExtra(EXTRA_WAKELOCK)
-                ? intent.getBooleanExtra(EXTRA_WAKELOCK, true)
-                : prefs.getBoolean(Prefs.KEY_WAKELOCK, true);
+                ? intent.getBooleanExtra(EXTRA_WAKELOCK, false)
+                : prefs.getBoolean(Prefs.KEY_WAKELOCK, false);
+        fullBody = intent != null && intent.hasExtra(EXTRA_FULL_BODY)
+                ? intent.getBooleanExtra(EXTRA_FULL_BODY, false)
+                : prefs.getBoolean(Prefs.KEY_FULL_BODY, false);
 
         if (intervalSeconds < 5) {
             intervalSeconds = 5;
@@ -83,8 +92,10 @@ public class PingService extends Service {
                 .putBoolean(Prefs.KEY_RUNNING, true)
                 .putInt(Prefs.KEY_INTERVAL, intervalSeconds)
                 .putBoolean(Prefs.KEY_WAKELOCK, exactTiming)
+                .putBoolean(Prefs.KEY_FULL_BODY, fullBody)
                 .apply();
 
+        lastNotifiedOk = null;
         HBoostTileService.requestUpdate(this);
         restartScheduler();
         updateWakeLock(exactTiming);
@@ -150,27 +161,48 @@ public class PingService extends Service {
     private void pingOnce() {
         long startedNanos = System.nanoTime();
         int code = -1;
+        long bytes = 0;
         String error = null;
         HttpURLConnection connection = null;
+        boolean success = false;
         try {
             URL url = new URL(Prefs.TARGET_URL);
             connection = (HttpURLConnection) url.openConnection();
-            connection.setRequestMethod("HEAD");
+            connection.setRequestMethod(fullBody ? "GET" : "HEAD");
             connection.setConnectTimeout(TIMEOUT_MS);
-            connection.setReadTimeout(TIMEOUT_MS);
-            connection.setInstanceFollowRedirects(false);
+            connection.setReadTimeout(fullBody ? 15000 : TIMEOUT_MS);
+            connection.setInstanceFollowRedirects(fullBody);
             connection.setUseCaches(false);
-            connection.setRequestProperty("User-Agent", "HBoost/1.1 (Android)");
+            connection.setRequestProperty("User-Agent", "HBoost/1.2 (Android)");
             connection.setRequestProperty("Cache-Control", "no-cache");
-            // Fresh DNS/TCP/TLS each time, so this is a real network ping
-            // rather than a reused keep-alive connection.
-            connection.setRequestProperty("Connection", "close");
+            if (fullBody) {
+                connection.setRequestProperty("Accept-Encoding", "gzip");
+            }
+            // No "Connection: close": reusing the keep-alive connection
+            // avoids a fresh DNS/TCP/TLS handshake on most pings, which
+            // is the single biggest battery saving in light mode.
             code = connection.getResponseCode();
+            if (fullBody) {
+                InputStream in = code >= 400
+                        ? connection.getErrorStream()
+                        : connection.getInputStream();
+                if (in != null) {
+                    byte[] buffer = new byte[8192];
+                    int read;
+                    while ((read = in.read(buffer)) != -1) {
+                        bytes += read;
+                    }
+                    in.close();
+                }
+            }
+            success = true;
         } catch (IOException | RuntimeException e) {
             error = e.getClass().getSimpleName()
                     + (e.getMessage() == null ? "" : ": " + e.getMessage());
         } finally {
-            if (connection != null) {
+            // Only disconnect on failure. On success, leaving the
+            // connection alone lets HttpURLConnection pool and reuse it.
+            if (connection != null && !success) {
                 connection.disconnect();
             }
         }
@@ -180,9 +212,12 @@ public class PingService extends Service {
         long now = System.currentTimeMillis();
 
         String time = new SimpleDateFormat("HH:mm:ss", Locale.US).format(new Date(now));
+        String size = !fullBody ? ""
+                : bytes >= 1024 ? "  " + (bytes / 1024) + " KB"
+                : "  " + bytes + " B";
         String line = ok || code > 0
-                ? time + "  HTTP " + code + "  " + latencyMs + " ms"
-                : time + "  FAILED  " + latencyMs + " ms  " + error;
+                ? time + "  HTTP " + code + "  " + latencyMs + " ms" + size
+                : time + "  FAILED  " + latencyMs + " ms" + size + "  " + error;
 
         SharedPreferences prefs = Prefs.get(this);
         int total = prefs.getInt(Prefs.KEY_TOTAL, 0) + 1;
@@ -201,16 +236,22 @@ public class PingService extends Service {
                 .putLong(Prefs.KEY_LAST_TIME, now)
                 .putInt(Prefs.KEY_LAST_CODE, code)
                 .putLong(Prefs.KEY_LAST_LATENCY, latencyMs)
+                .putLong(Prefs.KEY_LAST_BYTES, bytes)
                 .putString(Prefs.KEY_LAST_ERROR, error == null ? "" : error)
                 .putString(Prefs.KEY_LOG, log)
                 .apply();
 
-        if (running) {
+        // Updating the notification every ping wakes the UI for nothing.
+        // Only refresh it when the state flips, or every 10th ping.
+        boolean stateChanged = lastNotifiedOk == null || lastNotifiedOk != ok;
+        if (running && (stateChanged || total % 10 == 0)) {
+            lastNotifiedOk = ok;
+            String mode = fullBody ? "full page" : "light ping";
             String status = code > 0
-                    ? "Last ping: HTTP " + code + " · " + latencyMs + " ms · every "
-                            + intervalSeconds + "s"
-                    : "Last ping failed · " + latencyMs + " ms · retrying every "
-                            + intervalSeconds + "s";
+                    ? "Last " + mode + ": HTTP " + code + " \u00b7 " + latencyMs
+                            + " ms" + size + " \u00b7 every " + intervalSeconds + "s"
+                    : "Last " + mode + " failed \u00b7 " + latencyMs
+                            + " ms \u00b7 retrying every " + intervalSeconds + "s";
             NotificationManager nm =
                     (NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE);
             if (nm != null) {

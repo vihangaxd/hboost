@@ -5,6 +5,7 @@ import android.app.Activity;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
+import android.content.res.ColorStateList;
 import android.graphics.Color;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
@@ -36,22 +37,26 @@ import java.util.Locale;
  * {@link PingService}; this screen just starts/stops it and shows stats.
  */
 public class MainActivity extends Activity {
-    private static final int BG = Color.rgb(15, 17, 21);
-    private static final int CARD = Color.rgb(26, 30, 39);
-    private static final int TEXT = Color.rgb(245, 247, 250);
-    private static final int MUTED = Color.rgb(160, 168, 184);
-    private static final int ACCENT = Color.rgb(255, 77, 46);
+    // Hutch scheme: rich orange (with a pink tint), black and white.
+    private static final int BG = Color.rgb(10, 10, 12);
+    private static final int CARD = Color.rgb(24, 24, 28);
+    private static final int TEXT = Color.rgb(255, 255, 255);
+    private static final int MUTED = Color.rgb(178, 172, 168);
+    private static final int ACCENT = Color.rgb(255, 102, 0);
+    private static final int ACCENT_DARK = Color.rgb(230, 46, 4);
     private static final int GREEN = Color.rgb(46, 204, 113);
-    private static final int[] INTERVALS = {10, 30, 60, 300};
-    private static final String[] INTERVAL_LABELS = {"10s", "30s", "1m", "5m"};
+    private static final int[] INTERVALS = {10, 30, 60, 120, 300};
+    private static final String[] INTERVAL_LABELS = {"10s", "30s", "1m", "2m", "5m"};
 
     private final Handler handler = new Handler(Looper.getMainLooper());
     private final List<Button> intervalButtons = new ArrayList<>();
+    private final List<Button> modeButtons = new ArrayList<>();
 
     private TextView statusView;
     private TextView statsView;
     private TextView logView;
     private Button startStopButton;
+    private TextView modeHint;
     private CheckBox exactTimingBox;
     private CheckBox bootBox;
 
@@ -59,7 +64,7 @@ public class MainActivity extends Activity {
         @Override
         public void run() {
             refreshUi();
-            handler.postDelayed(this, 1000);
+            handler.postDelayed(this, 2000);
         }
     };
 
@@ -96,13 +101,25 @@ public class MainActivity extends Activity {
                 ScrollView.LayoutParams.MATCH_PARENT,
                 ScrollView.LayoutParams.WRAP_CONTENT));
 
-        TextView title = text("HBoost", 40, TEXT, true);
-        root.addView(title);
-
+        // Hutch-style header: bold white wordmark on orange.
+        LinearLayout header = new LinearLayout(this);
+        header.setOrientation(LinearLayout.VERTICAL);
+        header.setPadding(dp(18), dp(18), dp(18), dp(18));
+        GradientDrawable headerBg = new GradientDrawable(
+                GradientDrawable.Orientation.LEFT_RIGHT,
+                new int[]{ACCENT, ACCENT_DARK});
+        headerBg.setCornerRadius(dp(18));
+        header.setBackground(headerBg);
+        TextView title = text("HBOOST", 38, Color.WHITE, true);
+        title.setLetterSpacing(0.04f);
+        header.addView(title);
         TextView subtitle = text(
-                "Background ping to " + Prefs.TARGET_HOST, 16, MUTED, false);
-        subtitle.setPadding(0, dp(2), 0, dp(6));
-        root.addView(subtitle);
+                "Background ping to " + Prefs.TARGET_HOST, 15, Color.WHITE, false);
+        header.addView(subtitle);
+        root.addView(header);
+        View headerSpacer = new View(this);
+        root.addView(headerSpacer, new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, dp(14)));
 
         TextView tileHint = text(
                 "Tip: add the HBoost tile to Quick Settings (shade \u2192 edit) "
@@ -135,6 +152,42 @@ public class MainActivity extends Activity {
                 LinearLayout.LayoutParams.MATCH_PARENT, dp(58));
         buttonParams.setMargins(0, dp(16), 0, dp(20));
         root.addView(startStopButton, buttonParams);
+
+        // Mode picker: light HEAD ping vs full page download.
+        root.addView(text("Mode", 15, MUTED, true));
+        LinearLayout modeRow = new LinearLayout(this);
+        modeRow.setOrientation(LinearLayout.HORIZONTAL);
+        modeRow.setPadding(0, dp(8), 0, dp(6));
+        String[] modeLabels = {"Light ping", "Full page load"};
+        for (int i = 0; i < modeLabels.length; i++) {
+            final boolean full = i == 1;
+            Button b = new Button(this);
+            b.setText(modeLabels[i]);
+            b.setAllCaps(false);
+            b.setTextSize(16);
+            b.setOnClickListener(new View.OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    Prefs.get(MainActivity.this).edit()
+                            .putBoolean(Prefs.KEY_FULL_BODY, full).apply();
+                    if (isRunning()) {
+                        startServiceWithCurrentSettings();
+                    }
+                    refreshUi();
+                }
+            });
+            LinearLayout.LayoutParams mp = new LinearLayout.LayoutParams(
+                    0, dp(48), 1f);
+            if (i > 0) {
+                mp.setMargins(dp(8), 0, 0, 0);
+            }
+            modeRow.addView(b, mp);
+            modeButtons.add(b);
+        }
+        root.addView(modeRow);
+        modeHint = text("", 13, MUTED, false);
+        modeHint.setPadding(0, 0, 0, dp(18));
+        root.addView(modeHint);
 
         // Interval picker
         root.addView(text("Ping every", 15, MUTED, true));
@@ -171,8 +224,8 @@ public class MainActivity extends Activity {
         // Options
         LinearLayout optionsCard = card();
         exactTimingBox = checkBox(
-                "Exact timing (keeps CPU awake, uses more battery)",
-                prefs.getBoolean(Prefs.KEY_WAKELOCK, true));
+                "Exact timing (keeps CPU awake \u2014 heavy on battery)",
+                prefs.getBoolean(Prefs.KEY_WAKELOCK, false));
         exactTimingBox.setOnCheckedChangeListener(
                 new CompoundButton.OnCheckedChangeListener() {
                     @Override
@@ -251,6 +304,7 @@ public class MainActivity extends Activity {
                         .remove(Prefs.KEY_LAST_TIME)
                         .remove(Prefs.KEY_LAST_CODE)
                         .remove(Prefs.KEY_LAST_LATENCY)
+                        .remove(Prefs.KEY_LAST_BYTES)
                         .remove(Prefs.KEY_LAST_ERROR)
                         .remove(Prefs.KEY_LOG)
                         .apply();
@@ -293,8 +347,10 @@ public class MainActivity extends Activity {
         start.setAction(PingService.ACTION_START);
         start.putExtra(PingService.EXTRA_INTERVAL,
                 prefs.getInt(Prefs.KEY_INTERVAL, Prefs.DEFAULT_INTERVAL_SECONDS));
+        start.putExtra(PingService.EXTRA_FULL_BODY,
+                prefs.getBoolean(Prefs.KEY_FULL_BODY, false));
         start.putExtra(PingService.EXTRA_WAKELOCK,
-                prefs.getBoolean(Prefs.KEY_WAKELOCK, true));
+                prefs.getBoolean(Prefs.KEY_WAKELOCK, false));
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             startForegroundService(start);
         } else {
@@ -353,7 +409,23 @@ public class MainActivity extends Activity {
         startStopButton.setText(running ? "Stop" : "Start pinging");
         startStopButton.setTextColor(Color.WHITE);
         startStopButton.setBackground(rounded(
-                running ? Color.rgb(70, 76, 90) : ACCENT, dp(14), Color.TRANSPARENT));
+                running ? Color.rgb(58, 58, 64) : ACCENT, dp(14), Color.TRANSPARENT));
+
+        boolean fullBody = prefs.getBoolean(Prefs.KEY_FULL_BODY, false);
+        for (int i = 0; i < modeButtons.size(); i++) {
+            boolean selected = (i == 1) == fullBody;
+            Button b = modeButtons.get(i);
+            b.setTextColor(selected ? Color.WHITE : MUTED);
+            b.setBackground(rounded(
+                    selected ? ACCENT : CARD, dp(12), Color.TRANSPARENT));
+        }
+        if (modeHint != null) {
+            modeHint.setText(fullBody
+                    ? "Downloads the full page body every ping. More data "
+                            + "and battery, strongest traffic."
+                    : "Tiny HEAD request on a reused connection. "
+                            + "Lightest on data and battery.");
+        }
 
         for (int i = 0; i < intervalButtons.size(); i++) {
             boolean selected = INTERVALS[i] == interval;
@@ -377,8 +449,13 @@ public class MainActivity extends Activity {
                     ? new SimpleDateFormat("HH:mm:ss", Locale.US)
                             .format(new Date(lastTime))
                     : "—";
+            long lastBytes = prefs.getLong(Prefs.KEY_LAST_BYTES, 0);
+            String size = fullBody && lastBytes > 0
+                    ? " · " + (lastBytes >= 1024
+                            ? (lastBytes / 1024) + " KB" : lastBytes + " B")
+                    : "";
             String last = lastCode > 0
-                    ? "HTTP " + lastCode + " · " + lastLatency + " ms"
+                    ? "HTTP " + lastCode + " · " + lastLatency + " ms" + size
                     : "Failed · " + lastLatency + " ms"
                             + (lastError == null || lastError.isEmpty()
                                     ? "" : "\n" + lastError);
@@ -429,6 +506,7 @@ public class MainActivity extends Activity {
         box.setTextColor(TEXT);
         box.setTextSize(15);
         box.setChecked(checked);
+        box.setButtonTintList(ColorStateList.valueOf(ACCENT));
         box.setPadding(0, dp(6), 0, dp(6));
         return box;
     }

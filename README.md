@@ -10,24 +10,27 @@ speed on Hutch SIMs. It runs in the background and pings
 
 ## What it does
 
-- Sends a lightweight HTTPS `HEAD` request to `selfcare.hutch.lk` — no page
-  body is downloaded, and each ping uses a fresh connection (new
-  DNS/TCP/TLS), so it is a real network ping, not a cached/keep-alive hit.
+- **Light ping mode (default):** a lightweight HTTPS `HEAD` request to
+  `selfcare.hutch.lk` over a reused keep-alive connection, so most pings
+  skip the DNS/TCP/TLS handshake entirely — very light on data and battery.
+- **Full page load mode:** a `GET` request that downloads the full page
+  body every ping (size shown in the log). More data and battery, but the
+  strongest traffic. Toggle it in the app under **Mode**.
 - Runs as a **foreground service**, which is how Android allows reliable
   background work. That means a persistent notification stays visible while
   it runs, showing the last result (HTTP code + latency) with a **Stop**
   button.
 - The app screen shows live status, total/OK/failed counts, last ping, and
   a recent-pings log.
-- Interval options: 10s, 30s, 1m, 5m.
+- Interval options: 10s, 30s, 1m, 2m, 5m.
 - **Quick Settings tile** (v1.1): add the HBoost tile via the shade's
   edit button to start/stop pinging without opening the app. The tile
   shows whether it's running and the current interval.
 - Options:
-  - **Exact timing** (on by default): holds a partial wake lock so pings
-    keep firing on schedule with the screen off. Uses more battery.
-    Turn it off if battery matters more than exact timing — Android may
-    then delay pings while the phone sleeps.
+  - **Exact timing** (off by default since v1.2): holds a partial wake
+    lock so pings keep firing on schedule with the screen off. Heavy on
+    battery — leave it off unless pings are being delayed while the
+    phone sleeps.
   - **Start automatically after reboot** (off by default).
   - **Allow unrestricted battery use** button: recommended, so Android /
     your phone maker doesn't kill HBoost in the background.
@@ -68,7 +71,7 @@ export ANDROID_SDK_ROOT="$HOME/Android/Sdk"
 ./build-apk.sh   # produces ./HBoost.apk
 ```
 
-Package: `lk.vihanga.hboost` · Version 1.1 (2) · minSdk 26 · targetSdk 34
+Package: `lk.vihanga.hboost` · Version 1.2 (3) · minSdk 26 · targetSdk 34
 
 ## License
 

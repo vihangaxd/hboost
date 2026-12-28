@@ -44,8 +44,8 @@ sed 's|<manifest |<manifest package="lk.vihanga.hboost" |' \
   --java "$OUT/gen" \
   --min-sdk-version 26 \
   --target-sdk-version 34 \
-  --version-code 2 \
-  --version-name 1.1 \
+  --version-code 3 \
+  --version-name 1.2 \
   "$OUT/compiled-res.zip"
 
 echo "==> Compiling Java"

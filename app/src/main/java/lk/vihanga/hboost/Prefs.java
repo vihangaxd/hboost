@@ -12,7 +12,10 @@ final class Prefs {
 
     static final String KEY_RUNNING = "running";
     static final String KEY_INTERVAL = "interval_seconds";
-    static final String KEY_WAKELOCK = "exact_timing_wakelock";
+    // v2 key: exact timing (continuous wake lock) is now OFF by default
+    // for battery life, including for users upgrading from v1.x.
+    static final String KEY_WAKELOCK = "exact_timing_wakelock_v2";
+    static final String KEY_FULL_BODY = "full_page_load";
     static final String KEY_BOOT = "start_on_boot";
     static final String KEY_TOTAL = "total_pings";
     static final String KEY_OK = "ok_pings";
@@ -20,6 +23,7 @@ final class Prefs {
     static final String KEY_LAST_TIME = "last_time_ms";
     static final String KEY_LAST_CODE = "last_http_code";
     static final String KEY_LAST_LATENCY = "last_latency_ms";
+    static final String KEY_LAST_BYTES = "last_bytes";
     static final String KEY_LAST_ERROR = "last_error";
     static final String KEY_LOG = "log";
 
