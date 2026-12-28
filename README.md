@@ -1,2 +1,75 @@
-# hboost
-Lightweight app that pings Hutch websites to get better network speed on Hutch SIMs.
+# HBoost
+
+Lightweight Android app that pings Hutch websites to get better network
+speed on Hutch SIMs. It runs in the background and pings
+**https://selfcare.hutch.lk/** on an interval you choose (default: every
+30 seconds).
+
+> Not affiliated with Hutch. Use at your own risk; pinging uses a small
+> amount of data and battery.
+
+## What it does
+
+- Sends a lightweight HTTPS `HEAD` request to `selfcare.hutch.lk` — no page
+  body is downloaded, and each ping uses a fresh connection (new
+  DNS/TCP/TLS), so it is a real network ping, not a cached/keep-alive hit.
+- Runs as a **foreground service**, which is how Android allows reliable
+  background work. That means a persistent notification stays visible while
+  it runs, showing the last result (HTTP code + latency) with a **Stop**
+  button.
+- The app screen shows live status, total/OK/failed counts, last ping, and
+  a recent-pings log.
+- Interval options: 10s, 30s, 1m, 5m.
+- **Quick Settings tile** (v1.1): add the HBoost tile via the shade's
+  edit button to start/stop pinging without opening the app. The tile
+  shows whether it's running and the current interval.
+- Options:
+  - **Exact timing** (on by default): holds a partial wake lock so pings
+    keep firing on schedule with the screen off. Uses more battery.
+    Turn it off if battery matters more than exact timing — Android may
+    then delay pings while the phone sleeps.
+  - **Start automatically after reboot** (off by default).
+  - **Allow unrestricted battery use** button: recommended, so Android /
+    your phone maker doesn't kill HBoost in the background.
+
+A ping counts as OK when the server replies with HTTP 200–399. Any other
+HTTP code, or a network error, is logged as failed with the reason.
+
+## Install
+
+1. Download `HBoost.apk` from the
+   [Releases page](https://github.com/vihangaxd/hboost/releases), copy it
+   to your phone, and open it.
+2. Allow installing from that source when Android asks ("Install unknown
+   apps"). This is a personally signed debug build, not a Play Store app.
+3. Open HBoost, tap **Allow unrestricted battery use**, then
+   **Start pinging**. Allow notifications when asked so you can see the
+   status/Stop control.
+4. Leave it — it keeps pinging with the screen off until you tap Stop
+   (in the app or in the notification).
+
+Requires Android 8.0 (API 26) or newer.
+
+## Privacy
+
+HBoost has no account, no analytics, and no server of its own. The only
+network traffic it makes is the ping to `selfcare.hutch.lk`. Stats and the
+log are stored only on the phone.
+
+## Build from source
+
+Option A — Android Studio: open this folder, let it sync, Run / Build APK.
+
+Option B — command line (JDK 17 + Android SDK with `platforms;android-34`
+and `build-tools;34.0.0`):
+
+```bash
+export ANDROID_SDK_ROOT="$HOME/Android/Sdk"
+./build-apk.sh   # produces ./HBoost.apk
+```
+
+Package: `lk.vihanga.hboost` · Version 1.1 (2) · minSdk 26 · targetSdk 34
+
+## License
+
+[MIT](LICENSE)
