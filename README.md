@@ -73,18 +73,6 @@ network traffic it makes is the ping to the URL you set
 (`selfcare.hutch.lk` by default). Stats and the log are stored only on
 the phone.
 
-## Build from source
-
-Option A — Android Studio: open this folder, let it sync, Run / Build APK.
-
-Option B — command line (JDK 17 + Android SDK with `platforms;android-34`
-and `build-tools;34.0.0`):
-
-```bash
-export ANDROID_SDK_ROOT="$HOME/Android/Sdk"
-./build-apk.sh   # produces ./HBoost.apk
-```
-
 Package: `lk.vihanga.hboost` · Version 1.3.0 (5) · minSdk 26 · targetSdk 34
 
 ## License
