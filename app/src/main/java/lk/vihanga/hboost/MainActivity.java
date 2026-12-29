@@ -156,7 +156,7 @@ public class MainActivity extends Activity {
     /** The HBoost logo: white H + pulse line on the orange gradient. */
     private ImageView logoView(int sizePx) {
         ImageView logo = new ImageView(this);
-        logo.setImageResource(R.drawable.ic_launcher_foreground);
+        logo.setImageResource(R.drawable.ic_logo_inapp);
         logo.setScaleType(ImageView.ScaleType.FIT_CENTER);
         GradientDrawable bg = new GradientDrawable(
                 GradientDrawable.Orientation.TL_BR,

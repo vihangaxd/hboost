@@ -1,5 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <color name="ic_launcher_background">#FF5A00</color>
+    <!-- Light-theme launcher icon: near-black logo, orange pulse, on white.
+         Dark-theme values live in values-night/colors.xml. -->
+    <color name="ic_launcher_background">#FFFFFF</color>
+    <color name="ic_launcher_logo">#111111</color>
+    <color name="ic_launcher_pulse">#FF6600</color>
     <color name="accent">#FF6600</color>
 </resources>

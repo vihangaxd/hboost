@@ -12,6 +12,11 @@
   HBoost logo, no title/subtitle text.
 - **Heartbeat splash:** opening the app plays a brief logo heartbeat
   wiggle before revealing the main screen.
+- **Themed app icon:** the home-screen icon now follows the system
+  theme — white logo on a near pitch-black background in dark theme,
+  near-black logo with an orange pulse on white in light theme. (Some
+  launchers cache icons or only theme the monochrome icon, so it may
+  need a launcher restart/reinstall to refresh.)
 
 ## v1.2
 

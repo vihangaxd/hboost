@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Dark-theme launcher icon: white logo on near pitch-black. -->
+    <color name="ic_launcher_background">#050505</color>
+    <color name="ic_launcher_logo">#FFFFFF</color>
+    <color name="ic_launcher_pulse">#FFFFFF</color>
+</resources>

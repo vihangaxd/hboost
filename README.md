@@ -31,6 +31,11 @@ at any other site (e.g. `google.com`) to compare.
 - The app screen shows live status, total/OK/failed counts, last ping, and
   a recent-pings log.
 - Interval options: 10s, 30s, 1m, 2m, 5m.
+- **Themed app icon** (v1.3.0): follows the system theme — white logo
+  on near pitch-black in dark theme, near-black logo with an orange
+  pulse on white in light theme. Some launchers cache icons or only
+  theme the monochrome icon, so a launcher restart/reinstall may be
+  needed for it to refresh.
 - **Quick Settings tile** (v1.1): add the HBoost tile via the shade's
   edit button to start/stop pinging without opening the app. The tile
   shows whether it's running and the current interval.
