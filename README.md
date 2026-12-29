@@ -3,15 +3,23 @@
 Lightweight Android app that pings Hutch websites to get better network
 speed on Hutch SIMs. It runs in the background and pings
 **https://selfcare.hutch.lk/** on an interval you choose (default: every
-30 seconds).
+30 seconds). Since v1.3.0 the ping URL is editable, so you can point it
+at any other site (e.g. `google.com`) to compare.
 
 > Not affiliated with Hutch. Use at your own risk; pinging uses a small
 > amount of data and battery.
 
 ## What it does
 
+- **Custom ping URL** (v1.3.0): type any site under **Ping URL** (a bare
+  domain like `google.com` is fine — https:// is added for you) and tap
+  **Apply URL**, or **Reset to Hutch** for the default
+  `selfcare.hutch.lk`. Applying while running switches the target
+  immediately, and each log line shows the host that was pinged. This
+  makes it easy to test whether the speed boost needs the Hutch site
+  specifically or just any keep-alive traffic.
 - **Light ping mode (default):** a lightweight HTTPS `HEAD` request to
-  `selfcare.hutch.lk` over a reused keep-alive connection, so most pings
+  the ping URL over a reused keep-alive connection, so most pings
   skip the DNS/TCP/TLS handshake entirely — very light on data and battery.
 - **Full page load mode:** a `GET` request that downloads the full page
   body every ping (size shown in the log). More data and battery, but the
@@ -56,8 +64,9 @@ Requires Android 8.0 (API 26) or newer.
 ## Privacy
 
 HBoost has no account, no analytics, and no server of its own. The only
-network traffic it makes is the ping to `selfcare.hutch.lk`. Stats and the
-log are stored only on the phone.
+network traffic it makes is the ping to the URL you set
+(`selfcare.hutch.lk` by default). Stats and the log are stored only on
+the phone.
 
 ## Build from source
 
@@ -71,7 +80,7 @@ export ANDROID_SDK_ROOT="$HOME/Android/Sdk"
 ./build-apk.sh   # produces ./HBoost.apk
 ```
 
-Package: `lk.vihanga.hboost` · Version 1.2 (3) · minSdk 26 · targetSdk 34
+Package: `lk.vihanga.hboost` · Version 1.3.0 (5) · minSdk 26 · targetSdk 34
 
 ## License
 

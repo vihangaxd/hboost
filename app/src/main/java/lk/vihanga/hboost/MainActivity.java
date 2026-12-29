@@ -1,5 +1,10 @@
 package lk.vihanga.hboost;
 
+import android.animation.Animator;
+import android.animation.AnimatorListenerAdapter;
+import android.animation.Keyframe;
+import android.animation.ObjectAnimator;
+import android.animation.PropertyValuesHolder;
 import android.Manifest;
 import android.app.Activity;
 import android.content.Intent;
@@ -16,10 +21,15 @@ import android.os.Handler;
 import android.os.Looper;
 import android.os.PowerManager;
 import android.provider.Settings;
+import android.text.InputType;
 import android.view.Gravity;
+import android.view.inputmethod.EditorInfo;
 import android.view.View;
 import android.widget.Button;
 import android.widget.CheckBox;
+import android.widget.EditText;
+import android.widget.FrameLayout;
+import android.widget.ImageView;
 import android.widget.CompoundButton;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
@@ -57,6 +67,7 @@ public class MainActivity extends Activity {
     private TextView logView;
     private Button startStopButton;
     private TextView modeHint;
+    private EditText urlInput;
     private CheckBox exactTimingBox;
     private CheckBox bootBox;
 
@@ -71,7 +82,91 @@ public class MainActivity extends Activity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
-        setContentView(buildUi());
+        View content = buildUi();
+        if (savedInstanceState == null) {
+            // Fresh open only: brief heartbeat splash over the UI. The
+            // ping service (if already running) is untouched by this.
+            setContentView(withSplash(content));
+        } else {
+            setContentView(content);
+        }
+    }
+
+    /**
+     * Wraps the main UI with a splash overlay: the logo does a quick
+     * lub-dub heartbeat wiggle (~1s), then fades away to reveal the UI.
+     */
+    private View withSplash(View content) {
+        FrameLayout frame = new FrameLayout(this);
+        frame.addView(content, new FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT,
+                FrameLayout.LayoutParams.MATCH_PARENT));
+
+        final FrameLayout splash = new FrameLayout(this);
+        splash.setBackgroundColor(BG);
+        splash.setClickable(true); // swallow taps until it fades
+
+        ImageView logo = logoView(dp(150));
+        FrameLayout.LayoutParams logoParams = new FrameLayout.LayoutParams(
+                dp(150), dp(150), Gravity.CENTER);
+        splash.addView(logo, logoParams);
+        frame.addView(splash, new FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT,
+                FrameLayout.LayoutParams.MATCH_PARENT));
+
+        // Heartbeat: two scale pulses (lub-dub) with a slight rotation
+        // wiggle, settling back to rest.
+        Keyframe[] scale = {
+                Keyframe.ofFloat(0f, 1f),
+                Keyframe.ofFloat(0.14f, 1.18f),
+                Keyframe.ofFloat(0.30f, 1f),
+                Keyframe.ofFloat(0.44f, 1.12f),
+                Keyframe.ofFloat(0.62f, 1f),
+                Keyframe.ofFloat(1f, 1f),
+        };
+        Keyframe[] rotation = {
+                Keyframe.ofFloat(0f, 0f),
+                Keyframe.ofFloat(0.14f, -3f),
+                Keyframe.ofFloat(0.30f, 2f),
+                Keyframe.ofFloat(0.44f, -1.5f),
+                Keyframe.ofFloat(0.62f, 0f),
+                Keyframe.ofFloat(1f, 0f),
+        };
+        ObjectAnimator heartbeat = ObjectAnimator.ofPropertyValuesHolder(logo,
+                PropertyValuesHolder.ofKeyframe("scaleX", scale),
+                PropertyValuesHolder.ofKeyframe("scaleY", scale),
+                PropertyValuesHolder.ofKeyframe("rotation", rotation));
+        heartbeat.setDuration(900);
+        heartbeat.addListener(new AnimatorListenerAdapter() {
+            @Override
+            public void onAnimationEnd(Animator animation) {
+                splash.animate().alpha(0f).setDuration(220)
+                        .withEndAction(new Runnable() {
+                            @Override
+                            public void run() {
+                                splash.setVisibility(View.GONE);
+                            }
+                        }).start();
+            }
+        });
+        heartbeat.start();
+        return frame;
+    }
+
+    /** The HBoost logo: white H + pulse line on the orange gradient. */
+    private ImageView logoView(int sizePx) {
+        ImageView logo = new ImageView(this);
+        logo.setImageResource(R.drawable.ic_launcher_foreground);
+        logo.setScaleType(ImageView.ScaleType.FIT_CENTER);
+        GradientDrawable bg = new GradientDrawable(
+                GradientDrawable.Orientation.TL_BR,
+                new int[]{ACCENT, ACCENT_DARK});
+        bg.setCornerRadius(sizePx / 4f);
+        logo.setBackground(bg);
+        int pad = sizePx / 10;
+        logo.setPadding(pad, pad, pad, pad);
+        logo.setContentDescription("HBoost");
+        return logo;
     }
 
     @Override
@@ -101,22 +196,14 @@ public class MainActivity extends Activity {
                 ScrollView.LayoutParams.MATCH_PARENT,
                 ScrollView.LayoutParams.WRAP_CONTENT));
 
-        // Hutch-style header: bold white wordmark on orange.
+        // Header branding: just the logo, centred, no text.
         LinearLayout header = new LinearLayout(this);
         header.setOrientation(LinearLayout.VERTICAL);
-        header.setPadding(dp(18), dp(18), dp(18), dp(18));
-        GradientDrawable headerBg = new GradientDrawable(
-                GradientDrawable.Orientation.LEFT_RIGHT,
-                new int[]{ACCENT, ACCENT_DARK});
-        headerBg.setCornerRadius(dp(18));
-        header.setBackground(headerBg);
-        TextView title = text("HBOOST", 38, Color.WHITE, true);
-        title.setLetterSpacing(0.04f);
-        header.addView(title);
-        TextView subtitle = text(
-                "Background ping to " + Prefs.TARGET_HOST, 15, Color.WHITE, false);
-        header.addView(subtitle);
+        header.setGravity(Gravity.CENTER_HORIZONTAL);
+        header.setPadding(dp(18), dp(20), dp(18), dp(20));
         root.addView(header);
+        header.addView(logoView(dp(110)),
+                new LinearLayout.LayoutParams(dp(110), dp(110)));
         View headerSpacer = new View(this);
         root.addView(headerSpacer, new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, dp(14)));
@@ -152,6 +239,82 @@ public class MainActivity extends Activity {
                 LinearLayout.LayoutParams.MATCH_PARENT, dp(58));
         buttonParams.setMargins(0, dp(16), 0, dp(20));
         root.addView(startStopButton, buttonParams);
+
+        // Ping URL picker: default is Hutch selfcare, but any HTTPS
+        // site works — handy for testing whether the boost needs the
+        // Hutch site specifically or just any keep-alive traffic.
+        root.addView(text("Ping URL", 15, MUTED, true));
+        urlInput = new EditText(this);
+        urlInput.setText(Prefs.getUrl(this));
+        urlInput.setHint(Prefs.DEFAULT_URL);
+        urlInput.setSingleLine(true);
+        urlInput.setInputType(InputType.TYPE_CLASS_TEXT
+                | InputType.TYPE_TEXT_VARIATION_URI);
+        urlInput.setImeOptions(EditorInfo.IME_ACTION_DONE);
+        urlInput.setTextColor(TEXT);
+        urlInput.setHintTextColor(MUTED);
+        urlInput.setTextSize(15);
+        urlInput.setBackground(rounded(CARD, dp(12), Color.TRANSPARENT));
+        urlInput.setPadding(dp(14), dp(12), dp(14), dp(12));
+        urlInput.setOnEditorActionListener(
+                new TextView.OnEditorActionListener() {
+                    @Override
+                    public boolean onEditorAction(TextView v, int actionId,
+                                                  android.view.KeyEvent event) {
+                        if (actionId == EditorInfo.IME_ACTION_DONE) {
+                            applyUrlFromInput();
+                            return true;
+                        }
+                        return false;
+                    }
+                });
+        LinearLayout.LayoutParams urlParams = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT);
+        urlParams.setMargins(0, dp(8), 0, dp(8));
+        root.addView(urlInput, urlParams);
+
+        LinearLayout urlButtonRow = new LinearLayout(this);
+        urlButtonRow.setOrientation(LinearLayout.HORIZONTAL);
+        Button applyUrlButton = new Button(this);
+        applyUrlButton.setText("Apply URL");
+        applyUrlButton.setAllCaps(false);
+        applyUrlButton.setTextSize(16);
+        applyUrlButton.setTextColor(Color.WHITE);
+        applyUrlButton.setBackground(rounded(ACCENT, dp(12), Color.TRANSPARENT));
+        applyUrlButton.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                applyUrlFromInput();
+            }
+        });
+        urlButtonRow.addView(applyUrlButton,
+                new LinearLayout.LayoutParams(0, dp(48), 1f));
+        Button resetUrlButton = new Button(this);
+        resetUrlButton.setText("Reset to Hutch");
+        resetUrlButton.setAllCaps(false);
+        resetUrlButton.setTextSize(16);
+        resetUrlButton.setTextColor(MUTED);
+        resetUrlButton.setBackground(rounded(CARD, dp(12), Color.TRANSPARENT));
+        resetUrlButton.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                saveUrl(Prefs.DEFAULT_URL);
+            }
+        });
+        LinearLayout.LayoutParams resetParams =
+                new LinearLayout.LayoutParams(0, dp(48), 1f);
+        resetParams.setMargins(dp(8), 0, 0, 0);
+        urlButtonRow.addView(resetUrlButton, resetParams);
+        root.addView(urlButtonRow);
+
+        TextView urlHint = text(
+                "Bare domain is fine (e.g. google.com) \u2014 https:// is "
+                        + "added for you. Applying a new URL while running "
+                        + "switches the ping target immediately.",
+                13, MUTED, false);
+        urlHint.setPadding(0, dp(8), 0, dp(18));
+        root.addView(urlHint);
 
         // Mode picker: light HEAD ping vs full page download.
         root.addView(text("Mode", 15, MUTED, true));
@@ -341,6 +504,38 @@ public class MainActivity extends Activity {
         }, 400);
     }
 
+    private void applyUrlFromInput() {
+        String normalised = Prefs.normaliseUrl(
+                urlInput == null ? null : urlInput.getText().toString());
+        if (normalised == null) {
+            if (urlInput != null) {
+                urlInput.setError("Enter a valid site, e.g. google.com");
+            }
+            Toast.makeText(this, "That doesn't look like a valid URL",
+                    Toast.LENGTH_SHORT).show();
+            return;
+        }
+        saveUrl(normalised);
+    }
+
+    private void saveUrl(String url) {
+        Prefs.get(this).edit().putString(Prefs.KEY_URL, url).apply();
+        if (urlInput != null) {
+            urlInput.setText(url);
+            urlInput.setError(null);
+            urlInput.clearFocus();
+        }
+        if (isRunning()) {
+            // Restarting the service applies the new target on the very
+            // next ping; the pooled connection is per-host, so the old
+            // host is not contacted again.
+            startServiceWithCurrentSettings();
+        }
+        Toast.makeText(this, "Ping target: " + Prefs.hostOf(url),
+                Toast.LENGTH_SHORT).show();
+        refreshUi();
+    }
+
     private void startServiceWithCurrentSettings() {
         SharedPreferences prefs = Prefs.get(this);
         Intent start = new Intent(this, PingService.class);
@@ -351,6 +546,7 @@ public class MainActivity extends Activity {
                 prefs.getBoolean(Prefs.KEY_FULL_BODY, false));
         start.putExtra(PingService.EXTRA_WAKELOCK,
                 prefs.getBoolean(Prefs.KEY_WAKELOCK, false));
+        start.putExtra(PingService.EXTRA_URL, Prefs.getUrl(this));
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             startForegroundService(start);
         } else {
@@ -437,7 +633,7 @@ public class MainActivity extends Activity {
 
         int total = prefs.getInt(Prefs.KEY_TOTAL, 0);
         if (total == 0) {
-            statsView.setText("No pings yet.\nTarget: " + Prefs.TARGET_URL);
+            statsView.setText("No pings yet.\nTarget: " + Prefs.getUrl(this));
         } else {
             int ok = prefs.getInt(Prefs.KEY_OK, 0);
             int fail = prefs.getInt(Prefs.KEY_FAIL, 0);
@@ -460,7 +656,7 @@ public class MainActivity extends Activity {
                             + (lastError == null || lastError.isEmpty()
                                     ? "" : "\n" + lastError);
             statsView.setText(
-                    "Target: " + Prefs.TARGET_URL + "\n"
+                    "Target: " + Prefs.getUrl(this) + "\n"
                             + "Last ping: " + when + " · " + last + "\n"
                             + "Total: " + total + " · OK: " + ok
                             + " · Failed: " + fail);

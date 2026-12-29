@@ -35,7 +35,7 @@
             android:foregroundServiceType="specialUse">
             <property
                 android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
-                android:value="User-started periodic ping to selfcare.hutch.lk to keep the Hutch connection active" />
+                android:value="User-started periodic ping to a user-chosen URL (selfcare.hutch.lk by default) to keep the mobile connection active" />
         </service>
 
         <service

@@ -1,9 +1,17 @@
 # Changelog
 
-## v1.2.1
+## v1.3.0
 
-- Signed with the stable HBoost release key, so future releases install
-  as updates without uninstalling first. No functional changes.
+- **Custom ping URL:** set any site to ping instead of
+  `selfcare.hutch.lk` (bare domains like `google.com` work; https:// is
+  added automatically), with a one-tap reset back to Hutch. Changing the
+  URL while running switches the target immediately, and each log line
+  now shows which host was pinged — handy for testing whether the boost
+  needs the Hutch site specifically or just any keep-alive traffic.
+- **Logo-only header:** the top of the main screen is now just the
+  HBoost logo, no title/subtitle text.
+- **Heartbeat splash:** opening the app plays a brief logo heartbeat
+  wiggle before revealing the main screen.
 
 ## v1.2
 

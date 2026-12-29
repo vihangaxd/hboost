@@ -26,7 +26,8 @@ import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
 
 /**
- * Foreground service that periodically pings https://selfcare.hutch.lk/.
+ * Foreground service that periodically pings the configured URL
+ * (https://selfcare.hutch.lk/ by default; see {@link Prefs}).
  * Light mode (default) is an HTTPS HEAD request over a reused keep-alive
  * connection, so most pings skip the DNS/TCP/TLS handshake entirely.
  * Full-page mode does a GET and downloads the whole body instead.
@@ -40,6 +41,7 @@ public class PingService extends Service {
     static final String EXTRA_INTERVAL = "interval_seconds";
     static final String EXTRA_WAKELOCK = "exact_timing_wakelock";
     static final String EXTRA_FULL_BODY = "full_page_load";
+    static final String EXTRA_URL = "ping_url";
 
     private static final String CHANNEL_ID = "hboost_ping";
     private static final int NOTIFICATION_ID = 1001;
@@ -51,6 +53,11 @@ public class PingService extends Service {
     private volatile boolean running;
     private volatile int intervalSeconds = Prefs.DEFAULT_INTERVAL_SECONDS;
     private volatile boolean fullBody;
+    private volatile String targetUrl = Prefs.DEFAULT_URL;
+    private volatile String targetHost = Prefs.DEFAULT_HOST;
+    // Bumped on every (re)start/stop so a ping still in flight from the
+    // previous settings (e.g. the old URL) can't log or notify afterwards.
+    private volatile int generation;
     private Boolean lastNotifiedOk;
 
     @Override
@@ -80,19 +87,25 @@ public class PingService extends Service {
         fullBody = intent != null && intent.hasExtra(EXTRA_FULL_BODY)
                 ? intent.getBooleanExtra(EXTRA_FULL_BODY, false)
                 : prefs.getBoolean(Prefs.KEY_FULL_BODY, false);
+        String requestedUrl = intent != null && intent.hasExtra(EXTRA_URL)
+                ? Prefs.normaliseUrl(intent.getStringExtra(EXTRA_URL))
+                : null;
+        targetUrl = requestedUrl != null ? requestedUrl : Prefs.getUrl(this);
+        targetHost = Prefs.hostOf(targetUrl);
 
         if (intervalSeconds < 5) {
             intervalSeconds = 5;
         }
 
         // Must be called promptly after startForegroundService().
-        startInForeground(buildNotification("Starting ping to " + Prefs.TARGET_HOST + "…"));
+        startInForeground(buildNotification("Starting ping to " + targetHost + "…"));
 
         prefs.edit()
                 .putBoolean(Prefs.KEY_RUNNING, true)
                 .putInt(Prefs.KEY_INTERVAL, intervalSeconds)
                 .putBoolean(Prefs.KEY_WAKELOCK, exactTiming)
                 .putBoolean(Prefs.KEY_FULL_BODY, fullBody)
+                .putString(Prefs.KEY_URL, targetUrl)
                 .apply();
 
         lastNotifiedOk = null;
@@ -117,6 +130,7 @@ public class PingService extends Service {
     }
 
     private void restartScheduler() {
+        generation++;
         if (executor != null) {
             executor.shutdownNow();
         }
@@ -130,6 +144,7 @@ public class PingService extends Service {
     }
 
     private void stopPinging() {
+        generation++;
         running = false;
         if (executor != null) {
             executor.shutdownNow();
@@ -159,6 +174,13 @@ public class PingService extends Service {
     }
 
     private void pingOnce() {
+        // Capture settings up front: if the user changes the URL/mode
+        // mid-ping, this ping finishes against the old target and its
+        // result is then discarded via the generation check below.
+        final int pingGeneration = generation;
+        final String urlAtStart = targetUrl;
+        final String hostAtStart = targetHost;
+        final boolean fullBodyAtStart = fullBody;
         long startedNanos = System.nanoTime();
         int code = -1;
         long bytes = 0;
@@ -166,23 +188,26 @@ public class PingService extends Service {
         HttpURLConnection connection = null;
         boolean success = false;
         try {
-            URL url = new URL(Prefs.TARGET_URL);
+            URL url = new URL(urlAtStart);
             connection = (HttpURLConnection) url.openConnection();
-            connection.setRequestMethod(fullBody ? "GET" : "HEAD");
+            connection.setRequestMethod(fullBodyAtStart ? "GET" : "HEAD");
             connection.setConnectTimeout(TIMEOUT_MS);
-            connection.setReadTimeout(fullBody ? 15000 : TIMEOUT_MS);
-            connection.setInstanceFollowRedirects(fullBody);
+            connection.setReadTimeout(fullBodyAtStart ? 15000 : TIMEOUT_MS);
+            connection.setInstanceFollowRedirects(fullBodyAtStart);
             connection.setUseCaches(false);
-            connection.setRequestProperty("User-Agent", "HBoost/1.2 (Android)");
+            connection.setRequestProperty("User-Agent", "HBoost/1.3 (Android)");
             connection.setRequestProperty("Cache-Control", "no-cache");
-            if (fullBody) {
+            if (fullBodyAtStart) {
                 connection.setRequestProperty("Accept-Encoding", "gzip");
             }
+            // HttpURLConnection pools connections per host, so after a
+            // URL change the next ping naturally opens a fresh connection
+            // to the new host instead of reusing the old one.
             // No "Connection: close": reusing the keep-alive connection
             // avoids a fresh DNS/TCP/TLS handshake on most pings, which
             // is the single biggest battery saving in light mode.
             code = connection.getResponseCode();
-            if (fullBody) {
+            if (fullBodyAtStart) {
                 InputStream in = code >= 400
                         ? connection.getErrorStream()
                         : connection.getInputStream();
@@ -207,17 +232,24 @@ public class PingService extends Service {
             }
         }
 
+        if (pingGeneration != generation) {
+            // Settings changed (or stopped) while this ping was in
+            // flight; don't let the old target pollute stats/log.
+            return;
+        }
         long latencyMs = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - startedNanos);
         boolean ok = code >= 200 && code < 400;
         long now = System.currentTimeMillis();
 
         String time = new SimpleDateFormat("HH:mm:ss", Locale.US).format(new Date(now));
-        String size = !fullBody ? ""
+        String size = !fullBodyAtStart ? ""
                 : bytes >= 1024 ? "  " + (bytes / 1024) + " KB"
                 : "  " + bytes + " B";
         String line = ok || code > 0
-                ? time + "  HTTP " + code + "  " + latencyMs + " ms" + size
-                : time + "  FAILED  " + latencyMs + " ms" + size + "  " + error;
+                ? time + "  " + hostAtStart + "  HTTP " + code + "  "
+                        + latencyMs + " ms" + size
+                : time + "  " + hostAtStart + "  FAILED  " + latencyMs
+                        + " ms" + size + "  " + error;
 
         SharedPreferences prefs = Prefs.get(this);
         int total = prefs.getInt(Prefs.KEY_TOTAL, 0) + 1;
@@ -246,7 +278,7 @@ public class PingService extends Service {
         boolean stateChanged = lastNotifiedOk == null || lastNotifiedOk != ok;
         if (running && (stateChanged || total % 10 == 0)) {
             lastNotifiedOk = ok;
-            String mode = fullBody ? "full page" : "light ping";
+            String mode = fullBodyAtStart ? "full page" : "light ping";
             String status = code > 0
                     ? "Last " + mode + ": HTTP " + code + " \u00b7 " + latencyMs
                             + " ms" + size + " \u00b7 every " + intervalSeconds + "s"
@@ -273,7 +305,7 @@ public class PingService extends Service {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             NotificationChannel channel = new NotificationChannel(
                     CHANNEL_ID, "HBoost ping status", NotificationManager.IMPORTANCE_LOW);
-            channel.setDescription("Shows while HBoost is pinging " + Prefs.TARGET_HOST);
+            channel.setDescription("Shows while HBoost is pinging");
             channel.setShowBadge(false);
             NotificationManager nm =
                     (NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE);
@@ -305,7 +337,7 @@ public class PingService extends Service {
 
         return builder
                 .setSmallIcon(R.drawable.ic_stat_ping)
-                .setContentTitle("HBoost · " + Prefs.TARGET_HOST)
+                .setContentTitle("HBoost · " + targetHost)
                 .setContentText(status)
                 .setContentIntent(openPending)
                 .setOngoing(true)

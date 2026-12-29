@@ -44,8 +44,8 @@ sed 's|<manifest |<manifest package="lk.vihanga.hboost" |' \
   --java "$OUT/gen" \
   --min-sdk-version 26 \
   --target-sdk-version 34 \
-  --version-code 3 \
-  --version-name 1.2 \
+  --version-code 5 \
+  --version-name 1.3.0 \
   "$OUT/compiled-res.zip"
 
 echo "==> Compiling Java"
@@ -60,23 +60,35 @@ echo "==> Dexing"
 
 (cd "$OUT/dex" && jar uf ../unsigned.apk classes.dex)
 
-echo "==> Aligning + signing (debug key)"
+echo "==> Aligning + signing"
 "$BUILD_TOOLS/zipalign" -f -p 4 "$OUT/unsigned.apk" "$OUT/aligned.apk"
 
-# Keep the debug keystore outside $OUT (which is wiped each build) so
-# rebuilds stay signed with the same key and install as updates.
 mkdir -p build
-KEYSTORE="build/debug.keystore"
-if [[ ! -f "$KEYSTORE" ]]; then
-  keytool -genkeypair -v \
-    -keystore "$KEYSTORE" -storepass android -keypass android \
-    -alias androiddebugkey -keyalg RSA -keysize 2048 -validity 10000 \
-    -dname "CN=Android Debug,O=Android,C=US" >/dev/null
+if [[ -n "${KEYSTORE_PATH:-}" && -f "${KEYSTORE_PATH:-}" ]]; then
+  # Stable release signing (GitHub Actions secrets, or a local release
+  # keystore). KEYSTORE_PASSWORD doubles as the key password.
+  echo "Signing with release keystore: $KEYSTORE_PATH"
+  "$BUILD_TOOLS/apksigner" sign \
+    --ks "$KEYSTORE_PATH" \
+    --ks-pass "pass:${KEYSTORE_PASSWORD:?KEYSTORE_PASSWORD is required}" \
+    --key-pass "pass:${KEYSTORE_PASSWORD}" \
+    --ks-key-alias "${KEY_ALIAS:-hboost}" \
+    --out HBoost.apk "$OUT/aligned.apk"
+else
+  # Local fallback: debug key, kept outside $OUT (wiped each build) so
+  # local rebuilds stay signed with the same key.
+  echo "Signing with local debug key (no KEYSTORE_PATH set)"
+  KEYSTORE="build/debug.keystore"
+  if [[ ! -f "$KEYSTORE" ]]; then
+    keytool -genkeypair -v \
+      -keystore "$KEYSTORE" -storepass android -keypass android \
+      -alias androiddebugkey -keyalg RSA -keysize 2048 -validity 10000 \
+      -dname "CN=Android Debug,O=Android,C=US" >/dev/null
+  fi
+  "$BUILD_TOOLS/apksigner" sign \
+    --ks "$KEYSTORE" --ks-pass pass:android --key-pass pass:android \
+    --out HBoost.apk "$OUT/aligned.apk"
 fi
-
-"$BUILD_TOOLS/apksigner" sign \
-  --ks "$KEYSTORE" --ks-pass pass:android --key-pass pass:android \
-  --out HBoost.apk "$OUT/aligned.apk"
 
 "$BUILD_TOOLS/apksigner" verify --verbose HBoost.apk
 echo "Built: $(pwd)/HBoost.apk"
